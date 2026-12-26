@@ -254,6 +254,16 @@ async def api_model_comparison():
     return models
 
 
+@app.get("/")
+async def root():
+    """Root endpoint confirming the API is live."""
+    return {
+        "status": "online",
+        "service": "Spam Detection API",
+        "health": "/api/health",
+    }
+
+
 @app.get("/api/health")
 async def health_check():
     """Health check endpoint."""

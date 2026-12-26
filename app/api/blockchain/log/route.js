@@ -3,7 +3,7 @@ const BACKEND = process.env.BACKEND_URL || "http://127.0.0.1:8000";
 export async function GET() {
   try {
     const res = await fetch(`${BACKEND}/api/blockchain/log`, {
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(60000),
     });
     const data = await res.json();
     return Response.json(data, { status: res.status });
@@ -15,7 +15,7 @@ export async function GET() {
       );
     }
     return Response.json(
-      { error: "Backend server offline (connection refused at 127.0.0.1:8000)" },
+      { error: "Backend service unavailable. Please try again in a few seconds." },
       { status: 503 }
     );
   }

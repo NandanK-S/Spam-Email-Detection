@@ -8,7 +8,7 @@ export async function POST(request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(60000),
     });
 
     const data = await res.json();
@@ -21,7 +21,7 @@ export async function POST(request) {
       );
     }
     return Response.json(
-      { error: "Backend server offline (connection refused at 127.0.0.1:8000)" },
+      { error: "Backend service unavailable. Please try again in a few seconds." },
       { status: 503 }
     );
   }

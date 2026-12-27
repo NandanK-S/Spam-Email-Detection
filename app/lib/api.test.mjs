@@ -128,6 +128,19 @@ describe("Frontend API Client (api.js)", () => {
     );
   });
 
+  test("verifyChain surfaces proxy error field", async () => {
+    global.fetch = async () => ({
+      ok: false,
+      status: 504,
+      json: async () => ({ error: "Backend request timed out (service unresponsive)" }),
+    });
+
+    await assert.rejects(
+      async () => await verifyChain(),
+      /Backend request timed out/
+    );
+  });
+
   test("getModelComparison returns comparison models", async () => {
     const mockModels = [
       { name: "Random Forest", f1Score: 0.9685, selected: true },

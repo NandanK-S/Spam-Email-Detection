@@ -38,7 +38,8 @@ class TestSecurityHardening:
         assert res.status_code == 403
         assert "disabled" in res.json()["detail"].lower()
 
-        # Re-enabled verification
+        # Re-enabled verification (seed 1 block since isolated test chain starts at genesis)
+        client.post("/api/predict", json={"text": "Security test seed email for tamper demo."})
         monkeypatch.setenv("ALLOW_TAMPER_SIMULATION", "true")
         res_allowed = client.post("/api/blockchain/verify", json={"simulate_tamper": True})
         assert res_allowed.status_code == 200

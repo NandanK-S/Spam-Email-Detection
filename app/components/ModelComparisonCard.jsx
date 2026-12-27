@@ -5,12 +5,21 @@ import { getModelComparison } from "../lib/api";
 
 export default function ModelComparisonCard() {
   const [models, setModels] = useState([]);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    getModelComparison().then(setModels).catch(() => setModels([]));
+    getModelComparison()
+      .then((data) => {
+        setModels(data);
+        setError(null);
+      })
+      .catch((err) => {
+        setModels([]);
+        setError(err.message || "Unable to load model comparison.");
+      });
   }, []);
 
-  if (models.length === 0) return null;
+  if (models.length === 0 && !error) return null;
 
   const metrics = ["accuracy", "precision", "recall", "f1Score"];
   const metricLabels = {
@@ -40,6 +49,12 @@ export default function ModelComparisonCard() {
         </div>
 
         {/* Model cards grid */}
+        {error && (
+          <div className="rounded-2xl px-6 py-4 border bg-amber-500/10 border-amber-500/20 text-xs text-amber-300">
+            Could not load model comparison: {error}
+          </div>
+        )}
+        {models.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5">
           {models.map((model, idx) => (
             <div
@@ -127,6 +142,7 @@ export default function ModelComparisonCard() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </section>
   );

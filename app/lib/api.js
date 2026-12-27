@@ -7,6 +7,15 @@
 
 const API_BASE = "/api";
 
+async function readErrorMessage(res, fallback) {
+  try {
+    const err = await res.json();
+    return err?.detail || err?.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Predict whether an email is spam or ham.
  * @param {string} text - The email text to classify.
@@ -20,8 +29,7 @@ export async function predictEmail(text) {
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: "Prediction failed" }));
-    throw new Error(err.detail || "Prediction failed");
+    throw new Error(await readErrorMessage(res, "Prediction failed"));
   }
 
   return res.json();
@@ -35,7 +43,7 @@ export async function getBlockchainLog() {
   const res = await fetch(`${API_BASE}/blockchain/log`);
 
   if (!res.ok) {
-    throw new Error("Failed to fetch blockchain log");
+    throw new Error(await readErrorMessage(res, "Failed to fetch blockchain log"));
   }
 
   return res.json();
@@ -54,7 +62,7 @@ export async function verifyChain(simulateTamper = false) {
   });
 
   if (!res.ok) {
-    throw new Error("Chain verification failed");
+    throw new Error(await readErrorMessage(res, "Chain verification failed"));
   }
 
   return res.json();
@@ -68,7 +76,7 @@ export async function getModelComparison() {
   const res = await fetch(`${API_BASE}/models/comparison`);
 
   if (!res.ok) {
-    throw new Error("Failed to fetch model comparison");
+    throw new Error(await readErrorMessage(res, "Failed to fetch model comparison"));
   }
 
   return res.json();

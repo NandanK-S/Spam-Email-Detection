@@ -92,6 +92,7 @@ class Blockchain:
         self.chain_file = os.path.join(data_dir, "blockchain.json")
         self._lock = threading.RLock()
         self.chain: list[Block] = []
+        self._last_tamper_original: dict | None = None
         self._load_chain()
     
     def _load_chain(self):
@@ -203,29 +204,79 @@ class Blockchain:
     
     def get_chain(self) -> list[dict]:
         """Return the full chain as a list of dicts (excluding genesis block)."""
-        return [b.to_dict() for b in self.chain[1:]]  # Skip genesis
+        with self._lock:
+            return [b.to_dict() for b in self.chain[1:]]  # Skip genesis
     
-    def verify_chain(self) -> dict:
+    def verify_chain(self, max_reported_blocks: int = 50) -> dict:
         """
         Verify the integrity of the entire chain.
         
         Returns:
-            {"valid": True} if chain is intact, or
-            {"valid": False, "tampered_block": index} if tampering detected.
+            Dict with "valid" bool, "total_blocks", capped "checked_blocks"
+            visual proof details (always retaining the tampered block),
+            and on failure "tampered_block", "reason", and hash comparison fields.
         """
-        for i in range(1, len(self.chain)):
-            current = self.chain[i]
-            previous = self.chain[i - 1]
-            
-            # Check if current block's hash is correct
-            if current.hash != current.compute_hash():
-                return {"valid": False, "tampered_block": current.index}
-            
-            # Check if current block points to previous block's hash
-            if current.previous_hash != previous.hash:
-                return {"valid": False, "tampered_block": current.index}
-        
-        return {"valid": True}
+        with self._lock:
+            checked_blocks = []
+            first_failure = None
+            total_blocks = len(self.chain) - 1
+
+            for i in range(1, len(self.chain)):
+                current = self.chain[i]
+                previous = self.chain[i - 1]
+
+                recomputed = current.compute_hash()
+                hash_match = current.hash == recomputed
+                link_match = current.previous_hash == previous.hash
+
+                if first_failure is not None:
+                    status = "unchecked"
+                elif not hash_match or not link_match:
+                    status = "tampered" if not hash_match else "broken_link"
+                    first_failure = {
+                        "valid": False,
+                        "tampered_block": current.index,
+                        "reason": "hash_mismatch" if not hash_match else "broken_link",
+                        "stored_hash": current.hash,
+                        "recomputed_hash": recomputed,
+                        "previous_hash": current.previous_hash,
+                        "expected_previous_hash": previous.hash,
+                        "tampered_prediction": current.prediction,
+                    }
+                else:
+                    status = "valid"
+
+                checked_blocks.append({
+                    "index": current.index,
+                    "status": status,
+                    "prediction": current.prediction,
+                    "email_hash": "0x" + current.email_hash[:40],
+                    "stored_hash": current.hash,
+                    "recomputed_hash": recomputed,
+                    "previous_hash": current.previous_hash,
+                    "expected_previous_hash": previous.hash,
+                    "hash_match": hash_match,
+                    "link_match": link_match,
+                })
+
+            if len(checked_blocks) > max_reported_blocks:
+                tail = checked_blocks[-max_reported_blocks:]
+                if first_failure is not None:
+                    t_idx = first_failure["tampered_block"]
+                    if not any(b["index"] == t_idx for b in tail):
+                        failed_entry = next(b for b in checked_blocks if b["index"] == t_idx)
+                        checked_blocks = [failed_entry] + tail[-(max_reported_blocks - 1):]
+                    else:
+                        checked_blocks = tail
+                else:
+                    checked_blocks = tail
+
+            if first_failure is not None:
+                first_failure["checked_blocks"] = checked_blocks
+                first_failure["total_blocks"] = total_blocks
+                return first_failure
+
+            return {"valid": True, "checked_blocks": checked_blocks, "total_blocks": total_blocks}
     
     def simulate_tamper(self) -> int:
         """
@@ -236,22 +287,25 @@ class Blockchain:
             Index of the tampered block.
         """
         import random
-        if len(self.chain) <= 1:
-            # Need at least one non-genesis block; add a fake one
-            self.add_block("test@tamper.com", "spam", 0.99)
-        
-        # Pick a random non-genesis block
-        idx = random.randint(1, len(self.chain) - 1)
-        # Corrupt the prediction (change without recomputing hash)
-        original = self.chain[idx].prediction
-        self.chain[idx].prediction = "TAMPERED"
-        # Don't recompute hash — this is the tampering
-        
-        return idx
+        with self._lock:
+            if len(self.chain) <= 1:
+                raise ValueError("Analyze at least one email before simulating tampering.")
+            
+            # Pick a random non-genesis block
+            idx = random.randint(1, len(self.chain) - 1)
+            # Corrupt the prediction (change without recomputing hash)
+            original = self.chain[idx].prediction
+            self._last_tamper_original = {"index": idx, "prediction": original}
+            self.chain[idx].prediction = "TAMPERED"
+            # Don't recompute hash — this is the tampering
+            
+            return idx
     
     def restore_chain(self):
         """Restore chain from disk (undo in-memory tampering)."""
-        self._load_chain()
+        with self._lock:
+            self._last_tamper_original = None
+            self._load_chain()
 
 
 if __name__ == "__main__":

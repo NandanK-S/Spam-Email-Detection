@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 # Ensure ml directory is on the path
@@ -34,12 +35,13 @@ from blockchain import Blockchain
 # =============================================================================
 
 blockchain = None
+_model_loaded = False
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize the blockchain on startup."""
-    global blockchain
+    global blockchain, _model_loaded
     blockchain = Blockchain()
     print("🔗 Blockchain initialized")
     print(f"   Chain length: {len(blockchain.chain)} blocks")
@@ -47,8 +49,10 @@ async def lifespan(app: FastAPI):
     # Pre-load ML artifacts by making a dummy prediction
     try:
         predict_email("test")
+        _model_loaded = True
         print("🤖 ML model loaded successfully")
     except Exception as e:
+        _model_loaded = False
         print(f"⚠️  ML model load warning: {e}")
     
     yield
@@ -183,16 +187,25 @@ async def api_blockchain_verify(request: VerifyRequest):
         allow_tamper = os.getenv("ALLOW_TAMPER_SIMULATION", "true").lower() in ("true", "1", "yes")
         if not allow_tamper:
             raise HTTPException(status_code=403, detail="Tamper simulation is disabled in this environment")
-        # Simulate tampering in memory (doesn't persist)
-        tampered_idx = blockchain.simulate_tamper()
-        result = blockchain.verify_chain()
-        # Restore the chain after simulation
-        blockchain.restore_chain()
+        # Lock the full tamper -> verify -> restore sequence so concurrent requests never see TAMPERED
+        with blockchain._lock:
+            try:
+                tampered_idx = blockchain.simulate_tamper()
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            original_info = getattr(blockchain, "_last_tamper_original", None)
+            try:
+                result = blockchain.verify_chain()
+            finally:
+                blockchain.restore_chain()
         if not result.get("valid", True):
             result["tamperedBlock"] = result.get("tampered_block")
+        if original_info and original_info.get("index") == tampered_idx:
+            result["originalPrediction"] = original_info.get("prediction")
         return result
     else:
-        result = blockchain.verify_chain()
+        with blockchain._lock:
+            result = blockchain.verify_chain()
         if not result.get("valid", True):
             result["tamperedBlock"] = result.get("tampered_block")
         return result
@@ -267,8 +280,9 @@ async def root():
 @app.get("/api/health")
 async def health_check():
     """Health check endpoint."""
-    return {
-        "status": "healthy",
-        "blockchain_length": len(blockchain.chain),
-        "model_loaded": True,
+    payload = {
+        "status": "healthy" if _model_loaded else "degraded",
+        "blockchain_length": len(blockchain.chain) if blockchain else 0,
+        "model_loaded": _model_loaded,
     }
+    return JSONResponse(status_code=200 if _model_loaded else 503, content=payload)

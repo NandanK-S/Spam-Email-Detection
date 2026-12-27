@@ -25,6 +25,7 @@ from features.py, not duplicated.
 """
 
 import os
+import re
 import numpy as np
 import joblib
 import scipy.sparse as sp
@@ -185,7 +186,6 @@ def predict_email(text: str) -> dict:
     # Real-world spam filters (SpamAssassin, Barracuda) combine ML with
     # heuristic rule-based weighting to detect credential harvesting / phishing.
     # =========================================================================
-    import re
     text_lower = text.lower()
     word_tokens = set(re.findall(r'\b[a-z0-9_]+\b', text_lower))
     urgency_cnt = raw_features.get("urgency_word_count", 0)
@@ -206,20 +206,37 @@ def predict_email(text: str) -> dict:
             return phrase in text_lower
         return phrase in word_tokens
 
-    has_credential_request = any(matches_indicator(ci) for ci in credential_indicators)
-    has_urgency_threat = any(matches_indicator(ui) for ui in urgency_threat_indicators)
+    # Ignore safety warnings telling users NOT to share secrets and "no action required" notices
+    is_safety_warning = bool(re.search(
+        r"\b(?:never|will not|won't|do not|don't)\s+(?:\w+\s+){0,4}ask\b[^.!?\n]{0,60}\b(?:password|pin|ssn|cvv|code|credit card|credentials)\b",
+        text,
+        re.IGNORECASE,
+    ))
+    no_action_needed = bool(re.search(
+        r"\bno\s+(?:further\s+|immediate\s+)?action\s+(?:is\s+)?(?:required|needed)\b",
+        text,
+        re.IGNORECASE,
+    ))
+
+    has_credential_request = (not is_safety_warning) and any(
+        matches_indicator(ci) for ci in credential_indicators
+    )
+    has_urgency_threat = any(
+        (not (no_action_needed and ui == 'action required')) and matches_indicator(ui)
+        for ui in urgency_threat_indicators
+    )
     
-    # Transactional, Business & Calendar Ham Cues (e-commerce, orders, receipts, team syncs)
+    # Transactional, Business & Calendar Ham Cues (excludes generic sign-offs scammers copy)
     legitimate_cues = [
         'order #', 'order is on the way', 'has shipped', 'tracking number',
         'track your package', 'expected delivery', 'order confirmation',
         'receipt for your', 'your receipt', 'booking confirmation', 'itinerary',
-        'flight confirmation', 'hotel reservation', 'delivery update',
-        'help center', 'customer support', 'thanks for shopping',
-        'shipping confirmation', 'your package', 'appointment reminder',
+        'flight confirmation', 'hotel reservation', 'thanks for shopping',
+        'thank you for shopping', 'shipping confirmation', 'appointment reminder',
         'package has been delivered', 'out for delivery',
-        'team sync', 'standup', 'meeting scheduled', 'agenda for',
-        'project status', 'conference room', 'call notes', 'weekly sync'
+        'team sync', 'standup', 'stand-up', 'meeting scheduled', 'agenda for',
+        'project status', 'conference room', 'call notes', 'weekly sync',
+        'no action is required', 'no action is needed', 'no further action required',
     ]
     has_legitimate_cue = any(ti in text_lower for ti in legitimate_cues)
     
@@ -232,18 +249,18 @@ def predict_email(text: str) -> dict:
     elif has_urgency_threat:
         threat_boost = 0.20
         
-    if urgency_cnt >= 2 and sensitive_cnt >= 2:
+    if not is_safety_warning and not no_action_needed and urgency_cnt >= 2 and sensitive_cnt >= 2:
         threat_boost = max(threat_boost, 0.35)
         
     # Apply ham reassurance for legitimate non-phishing communications
     ham_boost = 0.0
-    if has_legitimate_cue and not has_credential_request and not has_urgency_threat:
+    if (has_legitimate_cue or is_safety_warning) and not has_credential_request and not has_urgency_threat:
         ham_boost = 0.35
         
     adjusted_p_spam = min(0.9999, max(0.0001, p_spam + threat_boost - ham_boost))
     adjusted_p_ham = 1.0 - adjusted_p_spam
     
-    SPAM_THRESHOLD = 0.55
+    SPAM_THRESHOLD = 0.50
     if adjusted_p_spam >= SPAM_THRESHOLD:
         prediction_label = "spam"
         confidence = adjusted_p_spam

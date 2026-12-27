@@ -111,7 +111,9 @@ class TestBlockchain:
         test_chain.add_block("Email 3", "spam", 0.99)
 
         result = test_chain.verify_chain()
-        assert result == {"valid": True}
+        assert result["valid"] is True
+        assert len(result["checked_blocks"]) == 3
+        assert all(b["status"] == "valid" for b in result["checked_blocks"])
 
     def test_verify_chain_detects_data_tampering(self, test_chain):
         test_chain.add_block("Email 1", "spam", 0.90)
@@ -151,7 +153,8 @@ class TestBlockchain:
         # Restore from disk
         test_chain.restore_chain()
         restored_result = test_chain.verify_chain()
-        assert restored_result == {"valid": True}
+        assert restored_result["valid"] is True
+        assert all(b["status"] == "valid" for b in restored_result["checked_blocks"])
 
     def test_persistence_reloads_chain(self, tmp_path):
         chain_dir = str(tmp_path)
@@ -163,5 +166,31 @@ class TestBlockchain:
         assert len(bc2.chain) == 2
         assert bc2.chain[1].prediction == "spam"
         assert bc2.chain[1].confidence == 0.95
-        assert bc2.verify_chain() == {"valid": True}
+        reloaded_result = bc2.verify_chain()
+        assert reloaded_result["valid"] is True
+        assert len(reloaded_result["checked_blocks"]) == 1
+
+    def test_simulate_tamper_on_empty_chain_raises(self, test_chain):
+        with pytest.raises(ValueError, match="Analyze at least one email"):
+            test_chain.simulate_tamper()
+        assert len(test_chain.chain) == 1  # No fake block persisted
+
+    def test_verify_chain_caps_reported_blocks_and_keeps_tampered(self, tmp_path):
+        bc = Blockchain(data_dir=str(tmp_path))
+        for i in range(55):
+            bc.add_block(f"Email {i}", "ham", 0.9)
+
+        valid_res = bc.verify_chain()
+        assert valid_res["valid"] is True
+        assert valid_res["total_blocks"] == 55
+        assert len(valid_res["checked_blocks"]) == 50
+
+        # Tamper block #1 (outside the last 50) and confirm it stays in checked_blocks
+        bc.chain[1].prediction = "TAMPERED"
+        bad_res = bc.verify_chain()
+        assert bad_res["valid"] is False
+        assert bad_res["tampered_block"] == 1
+        assert bad_res["total_blocks"] == 55
+        assert len(bad_res["checked_blocks"]) == 50
+        assert bad_res["checked_blocks"][0]["index"] == 1
 

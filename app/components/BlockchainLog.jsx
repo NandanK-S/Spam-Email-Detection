@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 
-export default function BlockchainLog({ blocks }) {
+export default function BlockchainLog({ blocks, error }) {
   const [visibleCount, setVisibleCount] = useState(10);
 
-  if (!blocks || blocks.length === 0) return null;
+  if ((!blocks || blocks.length === 0) && !error) return null;
 
-  const displayedBlocks = blocks.slice(0, visibleCount);
-  const hasMore = blocks.length > visibleCount;
+  const displayedBlocks = (blocks || []).slice(0, visibleCount);
+  const hasMore = (blocks || []).length > visibleCount;
 
   const truncateHash = (hash) => {
     return `${hash.slice(0, 6)}...${hash.slice(-4)}`;
@@ -57,11 +57,18 @@ export default function BlockchainLog({ blocks }) {
             </span>
           </h2>
           <p className="text-sm text-[#64748b] mt-2">
-            All Predictions — Tamper-Proof Records
+            All Predictions: Tamper-Proof Records
           </p>
         </div>
 
+        {error && (
+          <div className="mb-4 rounded-2xl px-6 py-4 border bg-amber-500/10 border-amber-500/20 text-xs text-amber-300">
+            Could not load blockchain audit log: {error}
+          </div>
+        )}
+
         {/* Double-bezel table card */}
+        {displayedBlocks.length > 0 && (
         <div className="p-1.5 md:p-2 rounded-[2rem] bg-white/[0.02] border border-white/[0.06]">
           <div className="rounded-[calc(2rem-0.375rem)] bg-white/[0.03] overflow-hidden shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]">
             {/* Desktop table */}
@@ -205,6 +212,7 @@ export default function BlockchainLog({ blocks }) {
             )}
           </div>
         </div>
+        )}
       </div>
     </section>
   );

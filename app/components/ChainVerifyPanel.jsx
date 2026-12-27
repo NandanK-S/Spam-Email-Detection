@@ -8,21 +8,50 @@ export default function ChainVerifyPanel() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [simulateTamper, setSimulateTamper] = useState(false);
+  const [selectedBlockIndex, setSelectedBlockIndex] = useState(null);
 
   const handleVerify = async () => {
     setIsVerifying(true);
     setVerifyResult(null);
     setErrorMsg(null);
+    setSelectedBlockIndex(null);
 
     try {
       const result = await verifyChain(simulateTamper);
       setVerifyResult(result);
+      const checked = Array.isArray(result?.checked_blocks)
+        ? result.checked_blocks
+        : [];
+      const failedIdx = result?.tamperedBlock ?? result?.tampered_block;
+      if (failedIdx != null) {
+        setSelectedBlockIndex(failedIdx);
+      } else if (checked.length > 0) {
+        setSelectedBlockIndex(checked[checked.length - 1].index);
+      }
     } catch (err) {
       setErrorMsg(err.message || "Failed to connect to backend server");
     } finally {
       setIsVerifying(false);
     }
   };
+
+  const checkedBlocks = Array.isArray(verifyResult?.checked_blocks)
+    ? verifyResult.checked_blocks
+    : [];
+  const totalBlocks = verifyResult?.total_blocks ?? checkedBlocks.length;
+  const tamperedBlockIdx =
+    verifyResult?.tamperedBlock ?? verifyResult?.tampered_block;
+  const activeBlock =
+    checkedBlocks.find((b) => b.index === selectedBlockIndex) ||
+    checkedBlocks.find((b) => b.index === tamperedBlockIdx) ||
+    checkedBlocks[checkedBlocks.length - 1] ||
+    null;
+
+  const shortenHash = (h) =>
+    h && h.length > 18 ? `${h.slice(0, 12)}...${h.slice(-8)}` : h || "N/A";
+
+  const shortenEmailHash = (h) =>
+    h && h.length > 10 ? `${h.slice(0, 6)}...${h.slice(-4)}` : h || "N/A";
 
   return (
     <section className="px-4 mt-16 md:mt-24 animate-fade-up-delay-3">
@@ -124,36 +153,267 @@ export default function ChainVerifyPanel() {
 
             {/* Verification result */}
             {verifyResult && (
-              <div
-                className={`mt-6 rounded-2xl px-6 py-4 border animate-fade-up ${
-                  verifyResult.valid
-                    ? "bg-emerald-500/8 border-emerald-500/20"
-                    : "bg-red-500/8 border-red-500/20"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-xl">
-                    {verifyResult.valid ? "✅" : "❌"}
-                  </span>
-                  <div>
-                    <div
-                      className={`text-sm font-bold ${
-                        verifyResult.valid
-                          ? "text-emerald-400"
-                          : "text-red-400"
-                      }`}
-                    >
-                      {verifyResult.valid
-                        ? "Chain Verified — No Tampering Detected"
-                        : `Tampering Detected in Block #${verifyResult.tamperedBlock ?? verifyResult.tampered_block}`}
-                    </div>
-                    <div className="text-xs text-[#64748b] mt-1">
-                      {verifyResult.valid
-                        ? "All block hashes match their predecessors. Integrity confirmed."
-                        : "Hash mismatch found. The chain has been compromised at the indicated block."}
+              <div className="mt-6 space-y-4 animate-fade-up">
+                {/* Summary banner */}
+                <div
+                  className={`rounded-2xl px-6 py-4 border ${
+                    verifyResult.valid
+                      ? "bg-emerald-500/8 border-emerald-500/20"
+                      : "bg-red-500/8 border-red-500/20"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-xl">
+                      {verifyResult.valid ? "✅" : "❌"}
+                    </span>
+                    <div>
+                      <div
+                        className={`text-sm font-bold ${
+                          verifyResult.valid
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }`}
+                      >
+                        {verifyResult.valid
+                          ? "Chain Verified: No Tampering Detected"
+                          : `Tampering Detected in Block #${tamperedBlockIdx}`}
+                      </div>
+                      <div className="text-xs text-[#64748b] mt-1">
+                        {verifyResult.valid
+                          ? "All block hashes match their contents and link to their predecessors."
+                          : verifyResult.reason === "broken_link"
+                          ? "Link mismatch found: previous_hash does not match the preceding block's hash."
+                          : "Hash mismatch found: recomputed SHA-256 does not match the stored block hash."}
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                {/* Visual Block Status Strip */}
+                {checkedBlocks.length > 0 && (
+                  <div className="rounded-2xl bg-black/20 border border-white/[0.06] p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-[11px] uppercase tracking-[0.16em] text-[#94a3b8] font-medium">
+                        Chain Inspection ({totalBlocks} block{totalBlocks === 1 ? "" : "s"}
+                        {totalBlocks > checkedBlocks.length
+                          ? `, showing latest ${checkedBlocks.length}`
+                          : ""}
+                        )
+                      </span>
+                      <span className="text-[11px] text-[#64748b]">
+                        Click a block to inspect hashes
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto py-2 px-1">
+                      {checkedBlocks.map((block, idx) => {
+                        const isSelected = activeBlock?.index === block.index;
+                        const isTampered =
+                          block.status === "tampered" ||
+                          block.status === "broken_link";
+                        const isUnchecked = block.status === "unchecked";
+
+                        const pillStyle = isTampered
+                          ? isSelected
+                            ? "bg-red-500 border-red-300 text-white shadow-lg shadow-red-500/30 ring-2 ring-red-300/80 scale-105"
+                            : "bg-red-500/15 border-red-500/40 text-red-300 hover:bg-red-500/25"
+                          : isUnchecked
+                          ? isSelected
+                            ? "bg-slate-200 border-white text-slate-950 shadow-lg ring-2 ring-white/70 scale-105"
+                            : "bg-white/[0.03] border-white/[0.08] text-[#64748b] hover:border-white/25 hover:text-[#cbd5e1]"
+                          : isSelected
+                          ? "bg-emerald-500 border-emerald-200 text-slate-950 shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-300/80 scale-105"
+                          : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20";
+
+                        return (
+                          <div
+                            key={block.index}
+                            className="flex items-center gap-2 shrink-0"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBlockIndex(block.index)}
+                              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all duration-200 cursor-pointer ${pillStyle}`}
+                            >
+                              #{block.index}{" "}
+                              {isTampered ? "✗" : isUnchecked ? "…" : "✓"}
+                            </button>
+                            {idx < checkedBlocks.length - 1 && (
+                              <span
+                                className={`text-xs ${
+                                  isTampered || isUnchecked
+                                    ? "text-red-400/60"
+                                    : "text-emerald-400/60"
+                                }`}
+                              >
+                                →
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Visual Proof Card: Hash comparison & Tampered Field Diff */}
+                {activeBlock && (
+                  <div className="rounded-2xl bg-black/20 border border-white/[0.06] p-4 md:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#f8fafc]">
+                        Block #{activeBlock.index} Proof
+                      </span>
+                      <span
+                        className={`text-[10px] uppercase tracking-[0.14em] px-2.5 py-1 rounded-full font-semibold border ${
+                          activeBlock.status === "valid"
+                            ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
+                            : activeBlock.status === "unchecked"
+                            ? "bg-white/[0.04] border-white/[0.08] text-[#94a3b8]"
+                            : "bg-red-500/10 border-red-500/25 text-red-400"
+                        }`}
+                      >
+                        {activeBlock.status === "valid"
+                          ? "Integrity Match"
+                          : activeBlock.status === "unchecked"
+                          ? "Stopped Earlier"
+                          : activeBlock.status === "broken_link"
+                          ? "Broken Link"
+                          : "Hash Mismatch"}
+                      </span>
+                    </div>
+
+                    {/* Tampered field diff (shown on simulated tamper block) */}
+                    {activeBlock.index === tamperedBlockIdx &&
+                      verifyResult.originalPrediction && (
+                        <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-[#94a3b8] font-medium">
+                            Tampered field:
+                          </span>
+                          <code className="text-[#f8fafc] font-mono">
+                            prediction:
+                          </code>
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono line-through">
+                            {String(verifyResult.originalPrediction).toUpperCase()}
+                          </span>
+                          <span className="text-[#64748b]">→</span>
+                          <span className="px-2 py-0.5 rounded bg-red-500/25 text-red-300 font-mono font-semibold">
+                            {String(activeBlock.prediction).toUpperCase()}
+                          </span>
+                        </div>
+                      )}
+
+                    {/* Email Hash (matches the Audit Log column) */}
+                    {activeBlock.email_hash && (
+                      <div className="rounded-xl p-3 bg-violet-500/[0.05] border border-violet-500/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-[11px]">
+                        <span className="text-[#94a3b8]">
+                          Email Hash{" "}
+                          <span className="text-[#64748b]">
+                            (same as Audit Log):
+                          </span>
+                        </span>
+                        <code
+                          className="font-mono text-violet-300"
+                          title={activeBlock.email_hash}
+                        >
+                          {shortenEmailHash(activeBlock.email_hash)}
+                        </code>
+                      </div>
+                    )}
+
+                    {/* Stored vs Recomputed Block Hash */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div
+                        className={`rounded-xl p-3 border ${
+                          activeBlock.hash_match
+                            ? "bg-emerald-500/[0.04] border-emerald-500/20"
+                            : "bg-red-500/[0.06] border-red-500/25"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">
+                            Stored Block Hash
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              activeBlock.hash_match
+                                ? "text-emerald-400"
+                                : "text-red-400"
+                            }`}
+                          >
+                            {activeBlock.hash_match ? "MATCH" : "MISMATCH"}
+                          </span>
+                        </div>
+                        <code
+                          className="block text-[11px] font-mono text-[#e2e8f0] break-all"
+                          title={activeBlock.stored_hash}
+                        >
+                          {shortenHash(activeBlock.stored_hash)}
+                        </code>
+                      </div>
+
+                      <div
+                        className={`rounded-xl p-3 border ${
+                          activeBlock.hash_match
+                            ? "bg-emerald-500/[0.04] border-emerald-500/20"
+                            : "bg-red-500/[0.06] border-red-500/25"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">
+                            Recomputed Block Hash
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              activeBlock.hash_match
+                                ? "text-emerald-400"
+                                : "text-red-400"
+                            }`}
+                          >
+                            SHA-256
+                          </span>
+                        </div>
+                        <code
+                          className="block text-[11px] font-mono text-[#e2e8f0] break-all"
+                          title={activeBlock.recomputed_hash}
+                        >
+                          {shortenHash(activeBlock.recomputed_hash)}
+                        </code>
+                      </div>
+                    </div>
+
+                    {/* Previous Hash link check */}
+                    <div className="rounded-xl p-3 bg-white/[0.02] border border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-[#94a3b8]">
+                          Link to Block #{activeBlock.index - 1}:{" "}
+                        </span>
+                        <code
+                          className="font-mono text-[#cbd5e1]"
+                          title={activeBlock.previous_hash}
+                        >
+                          {shortenHash(activeBlock.previous_hash)}
+                        </code>
+                      </div>
+                      <span
+                        className={`text-[10px] font-semibold uppercase tracking-[0.1em] shrink-0 ${
+                          activeBlock.link_match
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }`}
+                      >
+                        {activeBlock.link_match
+                          ? "Link Valid ✓"
+                          : "Link Broken ✗"}
+                      </span>
+                    </div>
+
+                    {verifyResult.originalPrediction && (
+                      <div className="text-[11px] text-[#64748b]">
+                        Simulated in memory only. The saved chain was automatically restored. Turn off{" "}
+                        <span className="text-[#94a3b8]">Simulate Tampering</span> and verify again to confirm.
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -164,13 +424,10 @@ export default function ChainVerifyPanel() {
                   <span className="text-xl">⚠️</span>
                   <div>
                     <div className="text-sm font-bold text-amber-400">
-                      Cannot connect to Python backend
+                      Verification unavailable
                     </div>
                     <div className="text-xs text-[#94a3b8] mt-1">
-                      Please start the FastAPI server:{" "}
-                      <code className="bg-white/10 px-1.5 py-0.5 rounded text-amber-300 font-mono text-[11px]">
-                        uvicorn backend:app --reload --port 8000
-                      </code>
+                      {errorMsg}
                     </div>
                   </div>
                 </div>

@@ -215,7 +215,7 @@ class TestModelComparisonIntegration:
         models = client.get("/api/models/comparison").json()
         selected = [m for m in models if m.get("selected")]
         assert len(selected) == 1
-        assert selected[0]["name"] == "Random Forest"
+        assert selected[0]["name"] == models[0]["name"]
 
     def test_models_sorted_by_f1_descending(self, client):
         models = client.get("/api/models/comparison").json()
@@ -257,9 +257,6 @@ class TestInputValidationIntegration:
     def test_text_at_max_boundary_succeeds(self, client):
         boundary = "Hello world. " * 3846  # ~49998 chars (under 50K)
         boundary = boundary[:50_000]
-        res = client.post("/api/predict", json=boundary[:50_000])
-        # This sends malformed JSON (string instead of object), expect 422
-        # Let's fix: send proper payload
         res = client.post("/api/predict", json={"text": boundary})
         assert res.status_code == 200
 

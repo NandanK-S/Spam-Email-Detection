@@ -434,6 +434,7 @@ Each block's `hash` is computed from its index, timestamp, `email_hash`, predict
 | 🏫 **Domain** | Cybersecurity and Blockchain |
 | 🧑‍💻 **Developers** | [Nandan K S](https://github.com/NandanK-S) , [Akash D B](https://github.com/Akash-D-B) , [Basavaraj P](https://github.com/BasavarajPatali96) |
 | 📦 **Repository** | [Spam-Email-Detection](https://github.com/NandanK-S/Spam-Email-Detection) |
+| 🌐 **Live Demo** | [Visit Website](https://spam-email-detection-taupe.vercel.app/) |
 
 </div>
 
